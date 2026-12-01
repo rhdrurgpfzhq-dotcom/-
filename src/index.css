@@ -1,0 +1,116 @@
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400..700&display=swap');
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --breakpoint-md: 50rem;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+  }
+}
+
+@utility hide-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+}
+
+@layer components {
+  .student-calendar.is-week {
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .student-calendar {
+    --status-offset: 0px;
+  }
+
+  .student-calendar.has-storage-error {
+    --status-offset: 28px;
+  }
+
+  .calendar-day {
+    height: clamp(78px, (100dvh - 250px) / var(--week-count), 148px);
+    overflow: hidden;
+    transition: height 320ms ease-in-out;
+  }
+
+  .calendar-weeks.is-week .calendar-day {
+    /* Header, filter row, month title, weekday row and expand control take
+       176px. The visible week fills the remainder of the upper 60%. */
+    height: max(60px, calc(60dvh - 176px - var(--status-offset)));
+  }
+
+  .search-open .calendar-weeks.is-week .calendar-day {
+    height: max(60px, calc(60dvh - 220px - var(--status-offset)));
+  }
+
+  .calendar-dots,
+  .calendar-weeks.is-week .calendar-bars {
+    display: none;
+  }
+
+  .calendar-weeks.is-week .calendar-dots {
+    display: flex;
+  }
+
+  .calendar-week,
+  .agenda-reveal {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 320ms ease-in-out, opacity 280ms ease-in-out;
+  }
+
+  .calendar-week.is-visible,
+  .agenda-reveal.is-open {
+    grid-template-rows: 1fr;
+  }
+
+  .calendar-week-inner,
+  .agenda-reveal-inner {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .calendar-week:not(.is-visible),
+  .agenda-reveal:not(.is-open) {
+    opacity: 0;
+  }
+
+  .agenda-panel {
+    height: 40dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    transform: translateY(10px);
+    transition: transform 320ms ease-in-out;
+  }
+
+  .agenda-reveal.is-open .agenda-panel {
+    transform: translateY(0);
+  }
+
+  @media (max-height: 440px) {
+    .student-calendar.is-week {
+      height: auto;
+      overflow: visible;
+    }
+    .agenda-panel { height: 200px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .calendar-week,
+    .agenda-reveal,
+    .agenda-panel,
+    .calendar-day {
+      transition: none;
+    }
+  }
+}
