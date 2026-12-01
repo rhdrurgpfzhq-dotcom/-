@@ -243,6 +243,15 @@ export default function App() {
   const [status, setStatus] = useState('loading');
   const [message, setMessage] = useState('');
   const [admin, setAdmin] = useState(location.hash === '#/admin' || location.pathname === '/admin');
+  const [signup, setSignup] = useState(location.hash === '#/signup');
+  const [signupEmail, setSignupEmail] = useState('');
+  const [signupPassword, setSignupPassword] = useState('');
+  const [signupConfirm, setSignupConfirm] = useState('');
+  const [signupMessage, setSignupMessage] = useState('');
+  const [signupBusy, setSignupBusy] = useState(false);
+  const [grantEmail, setGrantEmail] = useState('');
+  const [grantClass, setGrantClass] = useState('2반');
+  const [grantBusy, setGrantBusy] = useState(false);
   const [query, setQuery] = useState('');
   const [classFilter, setClassFilter] = useState('전체');
   const [categoryFilter, setCategoryFilter] = useState<string[]>([]);
@@ -291,7 +300,7 @@ export default function App() {
     } catch { setAuthMessage('로그인하지 못했습니다. 이메일과 비밀번호를 확인해 주세요.'); }
     finally { setBusy(false); }
   };
-  useEffect(() => { const handler = () => setAdmin(location.hash === '#/admin' || location.pathname === '/admin'); window.addEventListener('popstate', handler); window.addEventListener('hashchange', handler); return () => { window.removeEventListener('popstate', handler); window.removeEventListener('hashchange', handler); }; }, []);
+  useEffect(() => { const handler = () => { setAdmin(location.hash === '#/admin' || location.pathname === '/admin'); setSignup(location.hash === '#/signup'); }; window.addEventListener('popstate', handler); window.addEventListener('hashchange', handler); return () => { window.removeEventListener('popstate', handler); window.removeEventListener('hashchange', handler); }; }, []);
   const showStudent = () => { history.pushState({}, '', import.meta.env.BASE_URL); setAdmin(false); setQuery(''); setCategoryFilter([]); setClassFilter('전체'); };
   const filtered = items.filter(s => (classFilter === '전체' || s.class_tag === classFilter) && (!categoryFilter.length || categoryFilter.includes(s.category)) && `${s.title} ${s.description}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => a.date.localeCompare(b.date));
   const toggleCategory = (c: string) => setCategoryFilter(v => v.includes(c) ? v.filter(x => x !== c) : [...v, c]);
@@ -325,6 +334,34 @@ export default function App() {
     } catch { setPasswordError('변경하지 못했습니다. 다시 로그인한 뒤 새 비밀번호로 다시 시도해 주세요.'); }
     finally { setPasswordBusy(false); }
   };
+  const register = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!supabase) return;
+    if (signupPassword !== signupConfirm) { setSignupMessage('비밀번호가 서로 일치하지 않습니다.'); return; }
+    setSignupBusy(true); setSignupMessage('');
+    try {
+      const { data: current } = await supabase.auth.getSession();
+      if (current.session) { setSignupMessage('이미 로그인된 계정이 있습니다. 로그아웃하거나 다른 브라우저에서 가입해 주세요.'); return; }
+      const { data, error } = await supabase.auth.signUp({ email: signupEmail.trim(), password: signupPassword, options: { emailRedirectTo: `${location.origin}${import.meta.env.BASE_URL}` } });
+      if (error) throw error;
+      if (data.session) await supabase.auth.signOut();
+      setSignupPassword(''); setSignupConfirm('');
+      setSignupMessage('가입 요청을 완료했어요. 확인 이메일이 왔다면 인증한 뒤, 총관리자에게 가입한 이메일과 반을 알려 주세요. 권한은 승인 후 생깁니다.');
+    } catch { setSignupMessage('가입하지 못했어요. 이메일과 비밀번호를 확인하고 다시 시도해 주세요.'); }
+    finally { setSignupBusy(false); }
+  };
+  const grantClassAdmin = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!supabase || !adminScope?.is_super_admin) return;
+    setGrantBusy(true);
+    try {
+      const { error } = await supabase.rpc('grant_calendar_class_admin', { target_email: grantEmail.trim(), target_class: grantClass });
+      if (error) throw error;
+      setGrantEmail(''); setMessage(`${grantClass} 관리자 권한을 등록했습니다.`);
+    } catch { setMessage('권한을 등록하지 못했습니다. 가입 이메일과 이메일 인증 여부, 권한 설정을 확인해 주세요.'); }
+    finally { setGrantBusy(false); }
+  };
+  if (signup) return <main className="grid min-h-dvh place-items-center bg-[#f8faf7] px-6 text-[#20251f]"><div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-sm"><SchoolLogo /><h1 className="mt-7 text-2xl font-bold">관리자 계정 가입</h1><p className="mt-3 text-sm text-slate-600">가입 후 총관리자가 확인해야 자기 반 관리 권한이 생겨요.</p>{supabase ? <form onSubmit={register} className="mt-5 space-y-4"><label className="block text-sm font-medium">이메일<input type="email" autoComplete="email" required value={signupEmail} onChange={e => setSignupEmail(e.target.value)} className={`${control} mt-2 w-full`} /></label><label className="block text-sm font-medium">비밀번호 (8자 이상)<input type="password" autoComplete="new-password" required minLength={8} value={signupPassword} onChange={e => setSignupPassword(e.target.value)} className={`${control} mt-2 w-full`} /></label><label className="block text-sm font-medium">비밀번호 확인<input type="password" autoComplete="new-password" required minLength={8} value={signupConfirm} onChange={e => setSignupConfirm(e.target.value)} className={`${control} mt-2 w-full`} /></label>{signupMessage && <p role="status" className="text-sm leading-6">{signupMessage}</p>}<button disabled={signupBusy} className="min-h-11 w-full rounded-lg !bg-emerald-800 px-4 font-semibold text-white disabled:opacity-50">{signupBusy ? '가입 중…' : '가입하기'}</button></form> : <p className="mt-4 text-sm">가입 기능을 사용하려면 공유 일정 연결이 필요합니다.</p>}<a href="#/admin" className="mt-5 inline-block text-sm underline">관리자 로그인으로</a></div></main>;
   if (!admin) return <StudentView items={items} status={status} retry={load} />;
   if (authStatus !== 'authorized') return <main className="grid min-h-dvh place-items-center bg-[#f8faf7] px-6 text-[#20251f]">
     <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-sm">
@@ -356,6 +393,7 @@ export default function App() {
       </div>
       <div className="mb-7 flex flex-wrap items-start gap-2.5 rounded-lg border border-[#e2e6df] bg-white px-4 py-3 text-sm text-[#515a50]"><Icon name="info" className="mt-0.5 size-4" /><p className="flex-1"><strong className="mr-2 font-semibold">공유 일정 관리</strong>관리자가 저장한 일정은 다른 기기에서도 확인할 수 있습니다.</p><button onClick={() => setChangingPassword(true)} className="shrink-0 underline">비밀번호 변경</button><button onClick={async () => { await supabase?.auth.signOut(); setAuthStatus('signed-out'); }} className="shrink-0 underline">로그아웃</button></div>
       {message && <div role="status" className="mb-5 flex items-center justify-between rounded-lg border border-emerald-200 bg-white p-4 text-sm">{message}<button onClick={() => setMessage('')} className={control} aria-label="알림 닫기"><Icon name="close" /></button></div>}
+      {adminScope?.is_super_admin && <section className="mb-6 rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-bold">반 관리자 권한 등록</h2><p className="mt-2 text-sm text-slate-600">친구가 가입하고 이메일 인증을 마친 뒤 이메일과 담당 반을 확인해 등록하세요.</p><form onSubmit={grantClassAdmin} className="mt-4 flex flex-wrap gap-2"><label className="sr-only" htmlFor="grant-email">가입 이메일</label><input id="grant-email" type="email" required value={grantEmail} onChange={e => setGrantEmail(e.target.value)} placeholder="친구의 가입 이메일" className={`${control} min-w-0 flex-1`} /><label className="sr-only" htmlFor="grant-class">담당 반</label><select id="grant-class" value={grantClass} onChange={e => setGrantClass(e.target.value)} className={control}>{classes.slice(2).map(c => <option key={c}>{c}</option>)}</select><button disabled={grantBusy} className={`${control} !bg-emerald-800 text-white disabled:opacity-50`}>{grantBusy ? '등록 중…' : '권한 등록'}</button></form></section>}
         <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">{[['전체 일정', items.length], ['공통 일정', items.filter(s => s.class_tag === '공통').length], ['학급별 일정', items.filter(s => s.class_tag !== '공통').length], ['예시 데이터', items.filter(s => s.sample).length]].map(([label, count]) => <div key={label} className="rounded-xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-600">{label}</p><p className="mt-3 text-3xl font-semibold">{count}<span className="ml-1 text-sm font-normal text-slate-600">개</span></p></div>)}</div>
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-slate-600">{classes.slice(2).map(c => `${c} ${items.filter(s => s.class_tag === c).length}개`).join(' · ')}</p><div className="flex gap-2"><button onClick={() => setBackup(true)} className={`${control} flex items-center gap-2`}><Icon name="download" />JSON 백업</button><button onClick={newItem} className={`${control} flex items-center gap-2 border-emerald-800 !bg-emerald-800 text-white`}><Icon name="plus" />새 일정 등록</button></div></div>
       <section aria-label="일정 검색 및 필터" className="mb-7 rounded-xl border border-slate-200 bg-white p-5 lg:p-6">
