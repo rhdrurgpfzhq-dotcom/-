@@ -1,3 +1,5 @@
+import { supabase } from './supabase';
+
 export interface Schedule {
   id: string;
   title: string;
@@ -36,14 +38,17 @@ function seed(): Schedule[] {
 }
 const key = 'seolhwa-schedules-v1';
 export interface ScheduleRepository {
-  list(): Schedule[];
-  upsert(item: Schedule): void;
-  remove(id: string): void;
+  list(): Promise<Schedule[]>;
+  upsert(item: Schedule): Promise<void>;
+  remove(id: string): Promise<void>;
 }
-// Replace this repository with a Supabase adapter when server-side auth is ready.
-// Public reads and authenticated admin writes must be authorized independently.
 export const scheduleStore: ScheduleRepository = {
-  list() {
+  async list() {
+    if (supabase) {
+      const { data, error } = await supabase.from('schedules').select('*').order('date');
+      if (error) throw error;
+      return data as Schedule[];
+    }
     const raw = localStorage.getItem(key);
     if (!raw) {
       const initial = seed();
@@ -54,12 +59,24 @@ export const scheduleStore: ScheduleRepository = {
     if (!Array.isArray(parsed) || parsed.some(s => !s || typeof s.id !== 'string' || typeof s.title !== 'string' || typeof s.date !== 'string' || typeof s.description !== 'string' || !categories.includes(s.category) || !classes.slice(1).includes(s.class_tag) || typeof s.updated_at !== 'string' || typeof s.sample !== 'boolean' || typeof s.image_url !== 'string')) throw new Error('Invalid schedule data');
     return parsed as Schedule[];
   },
-  upsert(item) {
+  async upsert(item) {
     if (!item.title.trim() || !item.description.trim() || !item.date) throw new Error('Required fields');
-    const all = this.list();
+    if (supabase) {
+      const { error } = await supabase.from('schedules').upsert(item);
+      if (error) throw error;
+      return;
+    }
+    const all = await this.list();
     const existing = all.find(s => s.id === item.id);
     const next = { ...item, sample: existing?.sample ?? false };
     localStorage.setItem(key, JSON.stringify(existing ? all.map(s => s.id === item.id ? next : s) : [...all, next]));
   },
-  remove(id) { localStorage.setItem(key, JSON.stringify(this.list().filter(s => s.id !== id))); },
+  async remove(id) {
+    if (supabase) {
+      const { data, error } = await supabase.from('schedules').delete().eq('id', id).select('id');
+      if (error || !data?.length) throw error || new Error('삭제 권한이 없거나 일정이 없습니다.');
+      return;
+    }
+    localStorage.setItem(key, JSON.stringify((await this.list()).filter(s => s.id !== id)));
+  },
 };
