@@ -6,6 +6,10 @@
   --breakpoint-md: 50rem;
 }
 
+/* Keep the monthly view's event chips separate from compact calendar dots. */
+.calendar-dots { display: none; }
+.calendar-weeks.is-week .calendar-dots { display: flex; }
+
 @layer base {
   html {
     font-family: var(--font-sans);
@@ -44,21 +48,19 @@
   }
 
   .calendar-weeks.is-week .calendar-day {
-    /* Header, filter row, month title, weekday row and expand control take
-       176px. The visible week fills the remainder of the upper 60%. */
-    height: max(60px, calc(60dvh - 176px - var(--status-offset)));
+    height: max(42px, calc((60dvh - 176px - var(--status-offset)) / var(--week-count)));
   }
 
   .search-open .calendar-weeks.is-week .calendar-day {
-    height: max(60px, calc(60dvh - 220px - var(--status-offset)));
+    height: max(42px, calc((60dvh - 220px - var(--status-offset)) / var(--week-count)));
   }
 
-  .calendar-dots,
+  .calendar-dots.flex,
   .calendar-weeks.is-week .calendar-bars {
     display: none;
   }
 
-  .calendar-weeks.is-week .calendar-dots {
+  .calendar-weeks.is-week .calendar-dots.flex {
     display: flex;
   }
 

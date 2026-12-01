@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { categories, classes, scheduleStore, type Schedule } from './schedules';
+import { supabase } from './supabase';
 
 const tones = ['bg-[#eaf3ef] text-[#42685b]', 'bg-[#f2eef9] text-[#624c80]', 'bg-[#faf2e6] text-[#785723]', 'bg-[#edf3fa] text-[#405f85]', 'bg-[#f0f2f4] text-[#505b66]', 'bg-[#fbefef] text-[#875253]', 'bg-[#faf2e6] text-[#785723]'];
 const dots = ['bg-[#8cbcaf]', 'bg-[#aa94ce]', 'bg-[#d4a660]', 'bg-[#83a5d1]', 'bg-[#929eab]', 'bg-[#d89b9b]', 'bg-[#d4a660]'];
@@ -186,9 +187,9 @@ function StudentView({ items, status, retry }: { items: Schedule[]; status: stri
               </div>
             </div>
             <div className="grid h-7 grid-cols-7">{['일', '월', '화', '수', '목', '금', '토'].map((d, i) => <div key={d} className={`grid place-items-center text-xs ${i === 0 ? 'text-[#b46a6a]' : i === 6 ? 'text-[#6b86a5]' : 'text-[#858b86]'}`}>{d}</div>)}</div>
-            <div className={`calendar-weeks ${collapsed ? 'is-week' : ''}`} style={{ '--week-count': weeks.length } as React.CSSProperties} aria-label={collapsed ? '주간 달력' : '월간 달력'}>
-              {weeks.map((week, weekIndex) => {
-                const shown = !collapsed || weekIndex === activeWeek;
+            <div className={`calendar-weeks ${collapsed ? 'is-week' : ''}`} style={{ '--week-count': weeks.length } as React.CSSProperties} aria-label="월간 달력">
+              {weeks.map((week) => {
+                const shown = true;
                 return <div key={dateKey(week[0])} className={`calendar-week ${shown ? 'is-visible' : ''}`} inert={!shown} aria-hidden={!shown}>
                   <div className="calendar-week-inner"><div className="grid grid-cols-7">{week.map((d, i) => {
                     const key = dateKey(d), current = d.getMonth() === month.getMonth(), active = hasSelected && key === selected, isToday = key === todayKey;
@@ -207,7 +208,7 @@ function StudentView({ items, status, retry }: { items: Schedule[]; status: stri
                 </div>;
               })}
             </div>
-            {collapsed && <button onClick={closePanel} aria-label="월간 달력 펼치기" className={`mx-auto flex h-8 items-center gap-1 px-4 text-xs text-[#747b75] ${studentFocus}`}><Icon name="down" className="size-3.5" />월간 달력</button>}
+            {collapsed && <button onClick={closePanel} aria-label="달력 크게 보기" className={`mx-auto flex h-8 items-center gap-1 px-4 text-xs text-[#747b75] ${studentFocus}`}><Icon name="down" className="size-3.5" />달력 크게 보기</button>}
           </section>
           <div className={`agenda-reveal ${agendaOpen ? 'is-open' : ''}`} aria-hidden={!agendaOpen} inert={!agendaOpen}>
             <div className="agenda-reveal-inner">
@@ -233,7 +234,7 @@ function StudentView({ items, status, retry }: { items: Schedule[]; status: stri
           </div>
         </>}
       </main>
-      {!collapsed && <footer className="mt-2 pb-3 text-[11px] leading-5 text-[#858b86]">예시 일정은 실제 학교 공지가 아닙니다. · 이 브라우저에만 저장됩니다.</footer>}
+      {!collapsed && <footer className="mt-2 pb-3 text-[11px] leading-5 text-[#858b86]">{supabase ? '학교 일정을 확인해 주세요.' : '예시 일정은 실제 학교 공지가 아닙니다. · 이 브라우저에만 저장됩니다.'}</footer>}
     </div>
   </div>;
 }
@@ -249,19 +250,52 @@ export default function App() {
   const [form, setForm] = useState<Schedule | null>(null);
   const [deleting, setDeleting] = useState<Schedule | null>(null);
   const [backup, setBackup] = useState(false);
-  const load = () => { try { setItems(scheduleStore.list()); setStatus('ready'); } catch { setStatus('error'); } };
-  useEffect(load, []);
+  const [authStatus, setAuthStatus] = useState<'checking' | 'authorized' | 'signed-out' | 'unconfigured'>(supabase ? 'checking' : 'unconfigured');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [authMessage, setAuthMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = async () => { try { setItems(await scheduleStore.list()); setStatus('ready'); } catch { setStatus('error'); } };
+  useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    if (!supabase) return;
+    const refresh = () => { if (document.visibilityState === 'visible') void load(); };
+    const interval = window.setInterval(refresh, 60000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => { window.clearInterval(interval); document.removeEventListener('visibilitychange', refresh); };
+  }, []);
+  const checkAdmin = async () => {
+    if (!supabase) { setAuthStatus('unconfigured'); return; }
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+    if (userError || !user) { setAuthStatus('signed-out'); return; }
+    const { data, error } = await supabase.from('calendar_admins').select('user_id').eq('user_id', user.id).maybeSingle();
+    if (error || !data) { await supabase.auth.signOut(); setAuthStatus('signed-out'); setAuthMessage('관리자 권한이 없는 계정입니다.'); return; }
+    setAuthStatus('authorized');
+  };
+  useEffect(() => { void checkAdmin(); }, []);
+  const signIn = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!supabase) return;
+    setBusy(true); setAuthMessage('');
+    try {
+      const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      if (error) throw error;
+      setPassword('');
+      await checkAdmin();
+    } catch { setAuthMessage('로그인하지 못했습니다. 이메일과 비밀번호를 확인해 주세요.'); }
+    finally { setBusy(false); }
+  };
   useEffect(() => { const handler = () => setAdmin(location.hash === '#/admin' || location.pathname === '/admin'); window.addEventListener('popstate', handler); window.addEventListener('hashchange', handler); return () => { window.removeEventListener('popstate', handler); window.removeEventListener('hashchange', handler); }; }, []);
   const showStudent = () => { history.pushState({}, '', import.meta.env.BASE_URL); setAdmin(false); setQuery(''); setCategoryFilter([]); setClassFilter('전체'); };
   const filtered = items.filter(s => (classFilter === '전체' || s.class_tag === classFilter) && (!categoryFilter.length || categoryFilter.includes(s.category)) && `${s.title} ${s.description}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => a.date.localeCompare(b.date));
   const toggleCategory = (c: string) => setCategoryFilter(v => v.includes(c) ? v.filter(x => x !== c) : [...v, c]);
-  const save = (event: React.FormEvent) => {
+  const save = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!form) return;
-    try { scheduleStore.upsert({ ...form, updated_at: new Date().toISOString() }); load(); setForm(null); setMessage('일정을 브라우저에 저장했습니다.'); }
-    catch { setMessage('저장에 실패했습니다. 브라우저 저장 공간을 확인해 주세요.'); }
+    try { await scheduleStore.upsert({ ...form, updated_at: new Date().toISOString() }); await load(); setForm(null); setMessage('일정을 저장했습니다.'); }
+    catch { setMessage('저장에 실패했습니다. 연결 상태와 관리자 권한을 확인해 주세요.'); }
   };
-  const remove = () => { if (!deleting) return; try { scheduleStore.remove(deleting.id); load(); setDeleting(null); setMessage('일정을 삭제했습니다.'); } catch { setMessage('삭제하지 못했습니다. 다시 시도해 주세요.'); } };
+  const remove = async () => { if (!deleting) return; try { await scheduleStore.remove(deleting.id); await load(); setDeleting(null); setMessage('일정을 삭제했습니다.'); } catch { setMessage('삭제하지 못했습니다. 연결 상태와 관리자 권한을 확인해 주세요.'); } };
   const exportData = () => {
     try {
       const url = URL.createObjectURL(new Blob([JSON.stringify(items, null, 2)], { type: 'application/json' }));
@@ -271,6 +305,20 @@ export default function App() {
   };
   const newItem = () => setForm({ id: crypto.randomUUID(), title: '', date: dateKey(today), class_tag: '공통', category: categories[0], description: '', image_url: '', updated_at: '', sample: false });
   if (!admin) return <StudentView items={items} status={status} retry={load} />;
+  if (authStatus !== 'authorized') return <main className="grid min-h-dvh place-items-center bg-[#f8faf7] px-6 text-[#20251f]">
+    <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-sm">
+      <SchoolLogo /><h1 className="mt-7 text-2xl font-bold">관리자 로그인</h1>
+      {authStatus === 'unconfigured' ? <p className="mt-4 text-sm leading-6 text-slate-600">공유 일정과 관리자 로그인을 사용하려면 먼저 데이터베이스를 연결해야 합니다.</p>
+        : authStatus === 'checking' ? <p className="mt-4 text-sm">확인 중입니다.</p>
+        : <form onSubmit={signIn} className="mt-5 space-y-4">
+          <label className="block text-sm font-medium">이메일<input required type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} className={`${control} mt-2 w-full`} /></label>
+          <label className="block text-sm font-medium">비밀번호<input required type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} className={`${control} mt-2 w-full`} /></label>
+          {authMessage && <p role="alert" className="text-sm text-red-700">{authMessage}</p>}
+          <button disabled={busy} className="min-h-11 w-full rounded-lg bg-emerald-800 px-4 font-semibold text-white disabled:opacity-50">{busy ? '로그인 중…' : '로그인'}</button>
+        </form>}
+      <button onClick={showStudent} className="mt-5 text-sm text-slate-600 underline">학생 화면으로</button>
+    </div>
+  </main>;
   return <div className="min-h-screen overflow-x-hidden bg-[#f8faf7] font-sans text-[#20251f]">
     <header className="border-b border-[#e9ece7] bg-white">
       <div className="mx-auto flex min-h-16 max-w-[1160px] items-center justify-between gap-3 px-4 sm:px-8">
@@ -285,10 +333,10 @@ export default function App() {
         <h1 className="text-3xl font-bold tracking-tight md:text-[34px]">일정 관리</h1>
         <div className="flex items-center gap-2 text-sm text-slate-600"><Icon name="calendar" />{today.toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })}</div>
       </div>
-      <div className="mb-7 flex items-start gap-2.5 rounded-lg border border-[#e2e6df] bg-white px-4 py-3 text-sm text-[#515a50]"><Icon name="info" className="mt-0.5 size-4" /><p><strong className="mr-2 font-semibold">로컬 관리자 미리보기</strong>예시 일정은 실제 학교 공지가 아닙니다. 변경 사항은 이 브라우저에만 저장됩니다.</p></div>
+      <div className="mb-7 flex items-start gap-2.5 rounded-lg border border-[#e2e6df] bg-white px-4 py-3 text-sm text-[#515a50]"><Icon name="info" className="mt-0.5 size-4" /><p><strong className="mr-2 font-semibold">공유 일정 관리</strong>관리자가 저장한 일정은 다른 기기에서도 확인할 수 있습니다.</p><button onClick={async () => { await supabase?.auth.signOut(); setAuthStatus('signed-out'); }} className="ml-auto shrink-0 underline">로그아웃</button></div>
       {message && <div role="status" className="mb-5 flex items-center justify-between rounded-lg border border-emerald-200 bg-white p-4 text-sm">{message}<button onClick={() => setMessage('')} className={control} aria-label="알림 닫기"><Icon name="close" /></button></div>}
         <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">{[['전체 일정', items.length], ['공통 일정', items.filter(s => s.class_tag === '공통').length], ['학급별 일정', items.filter(s => s.class_tag !== '공통').length], ['예시 데이터', items.filter(s => s.sample).length]].map(([label, count]) => <div key={label} className="rounded-xl border border-slate-200 bg-white p-5"><p className="text-sm text-slate-600">{label}</p><p className="mt-3 text-3xl font-semibold">{count}<span className="ml-1 text-sm font-normal text-slate-600">개</span></p></div>)}</div>
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-slate-600">{classes.slice(2).map(c => `${c} ${items.filter(s => s.class_tag === c).length}개`).join(' · ')} · 실제 인증 미적용</p><div className="flex gap-2"><button onClick={() => setBackup(true)} className={`${control} flex items-center gap-2`}><Icon name="download" />JSON 백업</button><button onClick={newItem} className={`${control} flex items-center gap-2 border-emerald-800 bg-emerald-800 text-white`}><Icon name="plus" />새 일정 등록</button></div></div>
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-slate-600">{classes.slice(2).map(c => `${c} ${items.filter(s => s.class_tag === c).length}개`).join(' · ')}</p><div className="flex gap-2"><button onClick={() => setBackup(true)} className={`${control} flex items-center gap-2`}><Icon name="download" />JSON 백업</button><button onClick={newItem} className={`${control} flex items-center gap-2 border-emerald-800 !bg-emerald-800 text-white`}><Icon name="plus" />새 일정 등록</button></div></div>
       <section aria-label="일정 검색 및 필터" className="mb-7 rounded-xl border border-slate-200 bg-white p-5 lg:p-6">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap gap-1 rounded-lg bg-[#f3f5f4] p-1">{classes.map(c => <button key={c} aria-pressed={classFilter === c} onClick={() => setClassFilter(c)} className={`min-h-11 rounded-md px-5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-emerald-600 ${classFilter === c ? 'bg-emerald-800 text-white shadow-sm' : 'text-slate-600 hover:bg-white'}`}>{c}</button>)}</div>
@@ -299,11 +347,11 @@ export default function App() {
       {status === 'loading' ? <p role="status" className="p-10 text-center">일정을 불러오는 중입니다.</p> : status === 'error' ? <div role="alert" className="rounded-xl border border-red-200 bg-white p-8 text-center"><p>저장된 일정을 불러오지 못했습니다. 데이터 형식을 확인해 주세요.</p><button onClick={load} className={`${control} mt-4`}>다시 시도</button></div> :
         <section className="rounded-xl border border-slate-200 bg-white p-5 lg:p-6"><div className="mb-5 flex items-center justify-between"><h2 className="text-lg font-bold">등록된 일정 <span className="ml-2 text-sm font-normal text-slate-600">{filtered.length}개</span></h2><span className="text-sm text-slate-600">날짜순</span></div><div className="overflow-x-auto"><table className="w-full min-w-[750px] text-left text-sm"><thead className="border-y border-slate-200 bg-slate-50 text-slate-600"><tr>{['일정 / 카테고리', '날짜', '대상', '최종 수정', '관리'].map(h => <th key={h} className="p-3 font-medium">{h}</th>)}</tr></thead><tbody>{filtered.map(s => <tr key={s.id} className="border-b border-slate-100"><td className="p-3"><button onClick={() => setDetail(s)} className="min-h-11 text-left font-semibold hover:text-emerald-800">{s.title}</button><div className="flex items-center gap-2"><Badge item={s} />{s.sample && <span className="text-xs text-slate-600">예시</span>}</div></td><td className="p-3">{s.date}</td><td className="p-3">{s.class_tag}</td><td className="p-3">{new Date(s.updated_at).toLocaleString('ko-KR')}</td><td className="p-3"><div className="flex gap-2"><button onClick={() => setForm({ ...s })} className={control}>수정</button><button onClick={() => setDeleting(s)} className={`${control} text-red-700`}>삭제</button></div></td></tr>)}</tbody></table>{!filtered.length && <p className="py-12 text-center text-sm text-slate-600">검색 조건에 맞는 일정이 없습니다.</p>}</div><div className="mt-6 rounded-lg bg-slate-50 p-4"><h3 className="mb-3 text-sm font-bold">최근 등록 및 수정</h3>{[...items].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 3).map(s => <button key={s.id} onClick={() => setDetail(s)} className="flex min-h-11 w-full items-center justify-between gap-4 text-left text-sm"><span>{s.title}</span><span className="shrink-0 text-xs text-slate-600">{new Date(s.updated_at).toLocaleDateString('ko-KR')}</span></button>)}</div></section>
       }
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600"><div className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-emerald-700" />브라우저 로컬 데이터<span className="mx-1">·</span>전체 {items.length}개 일정 · 예시 {items.filter(s => s.sample).length}개</div><span>실제 학교 공지는 학교의 공식 안내를 확인해 주세요.</span></div>
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600"><div className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-emerald-700" />공유 일정<span className="mx-1">·</span>전체 {items.length}개 일정 · 예시 {items.filter(s => s.sample).length}개</div><span>실제 학교 공지는 학교의 공식 안내를 확인해 주세요.</span></div>
     </main>
     {detail && <Dialog title={detail.title} close={() => setDetail(null)}><div className="mb-5 flex flex-wrap items-center gap-2"><Badge item={detail} /><span className="text-sm">{detail.class_tag}</span>{detail.sample && <span className="rounded bg-slate-100 px-2 py-1 text-xs text-slate-600">테스트용 예시 데이터</span>}</div><p className="flex items-center gap-2 text-sm"><Icon name="calendar" />{detail.date} · {pretty(detail.date)}</p><p className="my-6 whitespace-pre-wrap text-sm leading-7">{detail.description}</p>{detail.image_url && <Attachment src={detail.image_url} />}<p className="border-t border-slate-100 pt-4 text-xs text-slate-600">최종 수정: {new Date(detail.updated_at).toLocaleString('ko-KR')}</p></Dialog>}
-    {form && <Dialog title={items.some(s => s.id === form.id) ? '일정 수정' : '새 일정 등록'} close={() => setForm(null)}><form onSubmit={save} className="space-y-4">{form.sample && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">이 일정은 수정 후에도 예시 데이터로 유지됩니다.</p>}<label className="block text-sm font-medium">일정 제목 *<input autoComplete="off" required maxLength={120} value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} className={`${control} mt-2 w-full`} /></label><div className="grid grid-cols-2 gap-3"><label className="block text-sm font-medium">날짜 *<input type="date" required value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} className={`${control} mt-2 w-full min-w-0`} /></label><label className="block text-sm font-medium">대상 학급 *<select value={form.class_tag} onChange={e => setForm({ ...form, class_tag: e.target.value })} className={`${control} mt-2 w-full`}>{classes.slice(1).map(c => <option key={c}>{c}</option>)}</select></label></div><label className="block text-sm font-medium">카테고리 *<select value={form.category} onChange={e => setForm({ ...form, category: e.target.value })} className={`${control} mt-2 w-full`}>{categories.map(c => <option key={c}>{c}</option>)}</select></label><label className="block text-sm font-medium">상세 설명 *<textarea required rows={4} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} className={`${control} mt-2 w-full py-3`} /></label><label className="block text-sm font-medium">이미지 첨부 (선택)<input type="file" accept="image/png,image/jpeg,image/webp" className={`${control} mt-2 w-full py-2`} onChange={e => { const file = e.target.files?.[0]; if (!file) return; if (file.size > 2 * 1024 * 1024) { setMessage('이미지는 2MB 이하로 선택해 주세요.'); e.target.value = ''; return; } const reader = new FileReader(); reader.onload = () => setForm(f => f ? { ...f, image_url: String(reader.result) } : f); reader.onerror = () => setMessage('이미지를 읽지 못했습니다.'); reader.readAsDataURL(file); }} /></label>{form.image_url && <><Attachment src={form.image_url} /><button type="button" className={control} onClick={() => setForm({ ...form, image_url: '' })}>첨부 제거</button></>}<p className="text-xs text-slate-600">* 필수 항목 · 이 브라우저에만 저장됩니다.</p><div className="flex justify-end gap-2 border-t border-slate-100 pt-4"><button type="button" onClick={() => setForm(null)} className={control}>취소</button><button type="submit" className={`${control} border-emerald-800 bg-emerald-800 text-white`}>일정 저장</button></div></form></Dialog>}
-    {deleting && <Dialog title="일정을 삭제할까요?" close={() => setDeleting(null)}><p className="text-sm leading-7">‘{deleting.title}’ 일정을 삭제합니다. 삭제한 일정은 복구할 수 없습니다.</p><div className="mt-6 flex justify-end gap-2"><button onClick={() => setDeleting(null)} className={control}>취소</button><button onClick={remove} className={`${control} border-red-700 bg-red-700 text-white`}>삭제하기</button></div></Dialog>}
-    {backup && <Dialog title="일정 데이터 백업" close={() => setBackup(false)}><p className="text-sm leading-7">전체 <strong>{items.length}개</strong> 일정(예시 {items.filter(s => s.sample).length}개 포함)을 JSON으로 내보냅니다. 첨부 이미지와 모든 데이터 필드가 포함됩니다.</p><div className="mt-6 flex justify-end gap-2"><button onClick={() => setBackup(false)} className={control}>취소</button><button onClick={exportData} className={`${control} border-emerald-800 bg-emerald-800 text-white`}>JSON 다운로드</button></div></Dialog>}
+    {form && <Dialog title={items.some(s => s.id === form.id) ? '일정 수정' : '새 일정 등록'} close={() => setForm(null)}><form onSubmit={save} className="space-y-4">{form.sample && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">이 일정은 수정 후에도 예시 데이터로 유지됩니다.</p>}<label className="block text-sm font-medium">일정 제목 *<input autoComplete="off" required maxLength={120} value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} className={`${control} mt-2 w-full`} /></label><div className="grid grid-cols-2 gap-3"><label className="block text-sm font-medium">날짜 *<input type="date" required value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} className={`${control} mt-2 w-full min-w-0`} /></label><label className="block text-sm font-medium">대상 학급 *<select value={form.class_tag} onChange={e => setForm({ ...form, class_tag: e.target.value })} className={`${control} mt-2 w-full`}>{classes.slice(1).map(c => <option key={c}>{c}</option>)}</select></label></div><label className="block text-sm font-medium">카테고리 *<select value={form.category} onChange={e => setForm({ ...form, category: e.target.value })} className={`${control} mt-2 w-full`}>{categories.map(c => <option key={c}>{c}</option>)}</select></label><label className="block text-sm font-medium">상세 설명 *<textarea required rows={4} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} className={`${control} mt-2 w-full py-3`} /></label><label className="block text-sm font-medium">이미지 첨부 (선택)<input type="file" accept="image/png,image/jpeg,image/webp" className={`${control} mt-2 w-full py-2`} onChange={e => { const file = e.target.files?.[0]; if (!file) return; if (file.size > 2 * 1024 * 1024) { setMessage('이미지는 2MB 이하로 선택해 주세요.'); e.target.value = ''; return; } const reader = new FileReader(); reader.onload = () => setForm(f => f ? { ...f, image_url: String(reader.result) } : f); reader.onerror = () => setMessage('이미지를 읽지 못했습니다.'); reader.readAsDataURL(file); }} /></label>{form.image_url && <><Attachment src={form.image_url} /><button type="button" className={control} onClick={() => setForm({ ...form, image_url: '' })}>첨부 제거</button></>}<p className="text-xs text-slate-600">* 필수 항목 · 저장한 일정은 공유됩니다.</p><div className="flex justify-end gap-2 border-t border-slate-100 pt-4"><button type="button" onClick={() => setForm(null)} className={control}>취소</button><button type="submit" className={`${control} border-emerald-800 !bg-emerald-800 text-white`}>일정 저장</button></div></form></Dialog>}
+    {deleting && <Dialog title="일정을 삭제할까요?" close={() => setDeleting(null)}><p className="text-sm leading-7">‘{deleting.title}’ 일정을 삭제합니다. 삭제한 일정은 복구할 수 없습니다.</p><div className="mt-6 flex justify-end gap-2"><button onClick={() => setDeleting(null)} className={control}>취소</button><button onClick={remove} className={`${control} border-red-700 !bg-red-700 text-white`}>삭제하기</button></div></Dialog>}
+    {backup && <Dialog title="일정 데이터 백업" close={() => setBackup(false)}><p className="text-sm leading-7">전체 <strong>{items.length}개</strong> 일정(예시 {items.filter(s => s.sample).length}개 포함)을 JSON으로 내보냅니다. 첨부 이미지와 모든 데이터 필드가 포함됩니다.</p><div className="mt-6 flex justify-end gap-2"><button onClick={() => setBackup(false)} className={control}>취소</button><button onClick={exportData} className={`${control} border-emerald-800 !bg-emerald-800 text-white`}>JSON 다운로드</button></div></Dialog>}
   </div>;
 }
