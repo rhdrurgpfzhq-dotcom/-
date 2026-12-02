@@ -73,6 +73,8 @@
     white-space: nowrap;
   }
 
+  .calendar-event-bar.is-range { text-align: center; }
+
   .calendar-event-compact { display: none; }
 
   .calendar-event-overflow {
@@ -95,6 +97,13 @@
     width: calc(var(--compact-width) + 6px);
     height: 6px;
     border-radius: 9999px;
+  }
+
+  .calendar-weeks.is-week .calendar-event-compact.is-range {
+    top: calc(var(--lane) * 7px + 1px);
+    left: calc(var(--compact-left) - 2px);
+    width: calc(var(--compact-width) + 4px);
+    height: 4px;
   }
 
   .calendar-week,

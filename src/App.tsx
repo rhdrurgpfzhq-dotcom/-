@@ -221,8 +221,8 @@ function StudentView({ items, status, retry }: { items: Schedule[]; status: stri
                           '--compact-left': `${(start + 0.5) / 7 * 100}%`, '--compact-width': `${(end - start) / 7 * 100}%`, '--lane': lane,
                         } as React.CSSProperties;
                         return <Fragment key={item.id}>
-                          <span style={style} className={`calendar-event-bar ${tones[category]}`}>{item.title}</span>
-                          <span style={style} className={`calendar-event-compact ${dots[category]}`} />
+                          <span style={style} className={`calendar-event-bar ${scheduleEndDate(item) > item.date ? 'is-range' : ''} ${tones[category]}`}>{item.title}</span>
+                          <span style={style} className={`calendar-event-compact ${end > start ? 'is-range' : ''} ${dots[category]}`} />
                         </Fragment>;
                       })}
                       {weekLayout.overflow.map((extra, day) => extra > 0 && <span key={day} style={{ '--left': `${day / 7 * 100}%` } as React.CSSProperties} className="calendar-event-overflow">+{extra}</span>)}
