@@ -6,10 +6,6 @@
   --breakpoint-md: 50rem;
 }
 
-/* Keep the monthly view's event chips separate from compact calendar dots. */
-.calendar-dots { display: none; }
-.calendar-weeks.is-week .calendar-dots { display: flex; }
-
 @layer base {
   html {
     font-family: var(--font-sans);
@@ -55,13 +51,50 @@
     height: max(42px, calc((60dvh - 220px - var(--status-offset)) / var(--week-count)));
   }
 
-  .calendar-dots.flex,
-  .calendar-weeks.is-week .calendar-bars {
-    display: none;
+  .calendar-event-layer {
+    position: absolute;
+    inset: 36px 0 auto;
+    pointer-events: none;
   }
 
-  .calendar-weeks.is-week .calendar-dots.flex {
-    display: flex;
+  .calendar-event-bar {
+    position: absolute;
+    top: calc(var(--lane) * 16px);
+    left: calc(var(--left) + 1px);
+    width: calc(var(--width) - 2px);
+    height: 14px;
+    overflow: hidden;
+    border-radius: 3px;
+    padding: 1px 4px;
+    font-size: 10px;
+    line-height: 12px;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .calendar-event-compact { display: none; }
+
+  .calendar-event-overflow {
+    position: absolute;
+    top: 32px;
+    left: calc(var(--left) + 4px);
+    font-size: 10px;
+    line-height: 12px;
+    color: #777d79;
+  }
+
+  .calendar-weeks.is-week .calendar-event-bar,
+  .calendar-weeks.is-week .calendar-event-overflow { display: none; }
+
+  .calendar-weeks.is-week .calendar-event-compact {
+    display: block;
+    position: absolute;
+    top: calc(var(--lane) * 7px);
+    left: calc(var(--compact-left) - 3px);
+    width: calc(var(--compact-width) + 6px);
+    height: 6px;
+    border-radius: 9999px;
   }
 
   .calendar-week,

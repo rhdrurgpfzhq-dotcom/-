@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { categories, classes, scheduleStore, type Schedule } from './schedules';
-import { occursOn, scheduleEndDate } from './scheduleDates';
+import { layoutWeek, occursOn, scheduleEndDate } from './scheduleDates';
 import { supabase } from './supabase';
 
 const oauthQuery = new URLSearchParams(location.search);
@@ -203,21 +203,31 @@ function StudentView({ items, status, retry }: { items: Schedule[]; status: stri
             <div className={`calendar-weeks ${collapsed ? 'is-week' : ''}`} style={{ '--week-count': weeks.length } as React.CSSProperties} aria-label="월간 달력">
               {weeks.map((week) => {
                 const shown = true;
+                const weekLayout = layoutWeek(results, week.map(dateKey));
                 return <div key={dateKey(week[0])} className={`calendar-week ${shown ? 'is-visible' : ''}`} inert={!shown} aria-hidden={!shown}>
-                  <div className="calendar-week-inner"><div className="grid grid-cols-7">{week.map((d, i) => {
+                  <div className="calendar-week-inner"><div className="calendar-week-grid relative grid grid-cols-7">{week.map((d, i) => {
                     const key = dateKey(d), current = d.getMonth() === month.getMonth(), active = hasSelected && key === selected, isToday = key === todayKey;
                     const events = results.filter(s => occursOn(s, key));
-                    const categoryDots = [...new Set(events.map(s => s.category))];
                     const color = !current ? 'text-[#afb4b0]' : i === 0 ? 'text-[#b46a6a]' : i === 6 ? 'text-[#6b86a5]' : 'text-[#414743]';
                     return <button key={key} onClick={() => chooseDate(d)} aria-pressed={active} aria-current={isToday ? 'date' : undefined} aria-label={`${pretty(key)}, 일정 ${events.length}개${events.length ? `: ${events.map(s => s.title).join(', ')}` : ''}`} className={`calendar-day group flex min-w-0 flex-col items-center pt-1 outline-none ${color}`}>
                       <span className={`grid size-8 shrink-0 place-items-center rounded-full text-sm font-medium tabular-nums group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-[#4d793e] ${active ? 'bg-[#303632] text-white' : isToday ? 'bg-[#eef2ec] font-semibold text-[#52704c]' : 'group-hover:bg-[#f4f5f4]'}`}>{d.getDate()}</span>
-                      <span aria-hidden="true" className="calendar-bars w-full min-w-0 px-px text-left">
-                        {events.slice(0, 2).map(s => <span key={s.id} className={`mb-0.5 block truncate rounded-[3px] px-1 py-0.5 text-[10px] leading-3 font-medium ${tones[categories.indexOf(s.category)]}`}>{s.title}</span>)}
-                        {events.length > 2 && <span className="block px-1 text-[10px] leading-3 text-[#777d79]">+{events.length - 2}</span>}
-                      </span>
-                      <span aria-hidden="true" className="calendar-dots mt-1 flex max-w-full flex-wrap justify-center gap-1">{categoryDots.map(c => <span key={c} className={`size-1.5 rounded-full ${dots[categories.indexOf(c)]}`} />)}</span>
                     </button>;
-                  })}</div></div>
+                  })}
+                    <div aria-hidden="true" className="calendar-event-layer">
+                      {weekLayout.visible.map(({ item, start, end, lane }) => {
+                        const category = categories.indexOf(item.category);
+                        const style = {
+                          '--left': `${start / 7 * 100}%`, '--width': `${(end - start + 1) / 7 * 100}%`,
+                          '--compact-left': `${(start + 0.5) / 7 * 100}%`, '--compact-width': `${(end - start) / 7 * 100}%`, '--lane': lane,
+                        } as React.CSSProperties;
+                        return <Fragment key={item.id}>
+                          <span style={style} className={`calendar-event-bar ${tones[category]}`}>{item.title}</span>
+                          <span style={style} className={`calendar-event-compact ${dots[category]}`} />
+                        </Fragment>;
+                      })}
+                      {weekLayout.overflow.map((extra, day) => extra > 0 && <span key={day} style={{ '--left': `${day / 7 * 100}%` } as React.CSSProperties} className="calendar-event-overflow">+{extra}</span>)}
+                    </div>
+                  </div></div>
                 </div>;
               })}
             </div>
