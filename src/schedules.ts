@@ -4,6 +4,7 @@ export interface Schedule {
   id: string;
   title: string;
   date: string;
+  end_date?: string | null;
   class_tag: string;
   category: string;
   description: string;
@@ -61,6 +62,7 @@ export const scheduleStore: ScheduleRepository = {
   },
   async upsert(item) {
     if (!item.title.trim() || !item.description.trim() || !item.date) throw new Error('Required fields');
+    if (item.end_date && item.end_date < item.date) throw new Error('End date precedes start date');
     if (supabase) {
       const { error } = await supabase.from('schedules').upsert(item);
       if (error) throw error;
