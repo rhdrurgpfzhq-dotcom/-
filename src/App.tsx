@@ -108,6 +108,58 @@ function SchoolLogo({ symbol = false }: { symbol?: boolean }) {
     <img src={`${import.meta.env.BASE_URL}seolhwa-logo.svg`} alt="설화고등학교" width={457} height={104} onError={() => setFailed(true)} className={symbol ? 'h-full w-auto max-w-none' : 'h-auto w-full'} />
   </span>;
 }
+const tutorialKey = 'seolhwa-tutorial-seen-v1';
+const tutorialSteps = [
+  { target: '[data-tutorial="date"]', title: '날짜를 눌러보세요', text: '궁금한 날짜를 누르면 그날의 일정이 아래에 나타나요.' },
+  { target: '[data-tutorial="expand"]', title: '달력 크게 보기', text: '날짜를 누르면 달력이 접혀요. 다시 펼치려면 여기를 누르세요.' },
+  { target: '[data-tutorial="bell"]', title: '일정 알림 받기', text: '종 모양을 누르면 새 일정과 전날 알림을 켤 수 있어요.' },
+];
+
+function Tutorial({ step, next, finish }: { step: number; next: () => void; finish: () => void }) {
+  const dialog = useRef<HTMLDivElement>(null);
+  const [spot, setSpot] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    dialog.current?.focus();
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') finish();
+      if (event.key === 'Tab') {
+        const buttons = dialog.current?.querySelectorAll<HTMLButtonElement>('button');
+        if (!buttons?.length) return;
+        if (event.shiftKey && (document.activeElement === buttons[0] || document.activeElement === dialog.current)) { event.preventDefault(); buttons[buttons.length - 1].focus(); }
+        else if (!event.shiftKey && document.activeElement === buttons[buttons.length - 1]) { event.preventDefault(); buttons[0].focus(); }
+      }
+    };
+    document.addEventListener('keydown', keydown);
+    return () => { document.removeEventListener('keydown', keydown); previous?.focus(); };
+  }, []);
+  useEffect(() => {
+    let frame = 0;
+    const start = performance.now();
+    const measure = () => {
+      const rect = document.querySelector(tutorialSteps[step].target)?.getBoundingClientRect();
+      if (rect && rect.width && rect.height) setSpot({ top: rect.top - 6, left: rect.left - 6, width: rect.width + 12, height: rect.height + 12 });
+      if (performance.now() - start < 450) frame = requestAnimationFrame(measure);
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    window.addEventListener('scroll', measure, true);
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', measure); window.removeEventListener('scroll', measure, true); };
+  }, [step]);
+  const atTop = !!spot && spot.top > window.innerHeight * 0.48;
+  return <div className="fixed inset-0 z-[100]" role="presentation">
+    {spot ? <div aria-hidden="true" className="pointer-events-none fixed rounded-xl border-2 border-white/90 shadow-[0_0_0_9999px_rgba(0,0,0,0.55)]" style={spot} /> : <div className="absolute inset-0 bg-black/55" />}
+    <div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="tutorial-title" aria-describedby="tutorial-description" className={`fixed right-4 left-4 mx-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-white p-5 text-[#252927] shadow-xl outline-none ${atTop ? 'top-4' : 'bottom-4'}`}>
+      <p className="text-xs font-semibold text-[#608659]">사용법 {step + 1} / {tutorialSteps.length}</p>
+      <h2 id="tutorial-title" className="mt-2 text-lg font-bold">{tutorialSteps[step].title}</h2>
+      <p id="tutorial-description" className="mt-2 text-sm leading-6 text-[#626963]">{tutorialSteps[step].text}</p>
+      <div className="mt-5 flex items-center justify-between gap-3">
+        <button type="button" onClick={finish} className={`min-h-10 rounded-lg px-2 text-sm text-[#777d79] ${studentFocus}`}>건너뛰기</button>
+        <button type="button" onClick={step === tutorialSteps.length - 1 ? finish : next} className={`min-h-10 rounded-lg bg-[#303632] px-5 text-sm font-semibold text-white ${studentFocus}`}>{step === tutorialSteps.length - 1 ? '시작하기' : '다음'}</button>
+      </div>
+    </div>
+  </div>;
+}
 function StudentView({ items, status, retry }: { items: Schedule[]; status: string; retry: () => void }) {
   const today = new Date();
   const [todayKey, setTodayKey] = useState(() => dateKey(today));
@@ -130,9 +182,16 @@ function StudentView({ items, status, retry }: { items: Schedule[]; status: stri
   const [showSearch, setShowSearch] = useState(false);
   const [mode, setMode] = useState<'day' | 'upcoming' | 'search' | null>(null);
   const [detail, setDetail] = useState<Schedule | null>(null);
+  const [tutorialStep, setTutorialStep] = useState<number | null>(null);
+  const [tutorialChecked, setTutorialChecked] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const categoryStrip = useRef<HTMLDivElement>(null);
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (!started || status !== 'ready' || tutorialChecked) return;
+    setTutorialChecked(true);
+    try { if (!localStorage.getItem(tutorialKey)) setTutorialStep(0); } catch { setTutorialStep(0); }
+  }, [started, status, tutorialChecked]);
   useEffect(() => {
     const refreshDate = () => setTodayKey(dateKey(new Date()));
     const timer = window.setInterval(refreshDate, 60_000);
@@ -176,6 +235,15 @@ function StudentView({ items, status, retry }: { items: Schedule[]; status: stri
   const openPanel = (next: 'day' | 'upcoming' | 'search') => { ensureVisibleWeek(); setDetail(null); setMode(next); setViewMode('week'); setAgendaOpen(true); setHasSelected(true); };
   const closePanel = () => { setViewMode('month'); setAgendaOpen(false); setMode(null); setDetail(null); };
   const chooseDate = (day: Date) => { setSelected(dateKey(day)); setDetail(null); setMode('day'); setHasSelected(true); setViewMode('week'); setAgendaOpen(true); panel.current?.scrollTo({ top: 0 }); };
+  const finishTutorial = () => {
+    try { localStorage.setItem(tutorialKey, '1'); } catch { /* Continue without persistent storage. */ }
+    setTutorialStep(null); closePanel(); setHasSelected(false);
+  };
+  const nextTutorialStep = () => {
+    if (tutorialStep === 0) chooseDate(new Date(`${todayKey}T00:00:00`));
+    if (tutorialStep === 1) { closePanel(); setHasSelected(false); }
+    setTutorialStep(step => step === null ? null : step + 1);
+  };
   const changeMonth = (delta: number) => {
     const next = new Date(month.getFullYear(), month.getMonth() + delta, 1);
     setMonth(next);
@@ -220,7 +288,7 @@ function StudentView({ items, status, retry }: { items: Schedule[]; status: stri
           <div className="relative"><select aria-label="학급 선택" value={classTag} onChange={e => { saveClass(e.target.value); setDetail(null); }} className={`h-10 appearance-none rounded-md bg-white pr-5 text-sm font-semibold ${studentFocus}`}>{classOptions.map(c => <option key={c} value={c}>1학년 {c}</option>)}</select><Icon name="down" className="pointer-events-none absolute top-1/2 right-0 size-3.5 -translate-y-1/2 text-[#777d79]" /></div>
         </div>
         <div className="flex items-center">
-          <PushControl classTag={classTag} />
+          <div data-tutorial="bell"><PushControl classTag={classTag} /></div>
           <button aria-label={showSearch ? '검색 닫기' : '검색 열기'} aria-expanded={showSearch} onClick={() => { if (showSearch) { setSearch(''); if (mode === 'search') closePanel(); } setShowSearch(!showSearch); }} className={`grid size-10 place-items-center rounded-md text-[#626963] hover:bg-[#f5f6f5] ${studentFocus}`}><Icon name={showSearch ? 'close' : 'search'} className="size-4" /></button>
           <button onClick={() => openPanel('upcoming')} aria-label="다가오는 일정 보기" className={`grid size-10 place-items-center rounded-md text-[#626963] hover:bg-[#f5f6f5] ${studentFocus}`}><Icon name="clock" className="size-4" /></button>
         </div>
@@ -262,7 +330,7 @@ function StudentView({ items, status, retry }: { items: Schedule[]; status: stri
                     const events = results.filter(s => occursOn(s, key));
                     const color = !current ? 'text-[#afb4b0]' : i === 0 ? 'text-[#b46a6a]' : i === 6 ? 'text-[#6b86a5]' : 'text-[#414743]';
                     return <button key={key} onClick={() => chooseDate(d)} aria-pressed={active} aria-current={isToday ? 'date' : undefined} aria-label={`${pretty(key)}, 일정 ${events.length}개${events.length ? `: ${events.map(s => s.title).join(', ')}` : ''}`} className={`calendar-day group flex min-w-0 flex-col items-center pt-1 outline-none ${color}`}>
-                      <span className="grid size-8 shrink-0 place-items-center rounded-full group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-[#4d793e]"><span className={`grid place-items-center rounded-full text-sm font-medium tabular-nums ${active ? 'size-7 bg-[#303632] text-white' : isToday ? 'size-8 bg-[#eef2ec] font-semibold text-[#52704c]' : 'size-8 group-hover:bg-[#f4f5f4]'}`}>{d.getDate()}</span></span>
+                      <span data-tutorial={isToday ? 'date' : undefined} className="grid size-8 shrink-0 place-items-center rounded-full group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-[#4d793e]"><span className={`grid place-items-center rounded-full text-sm font-medium tabular-nums ${active ? 'size-7 bg-[#303632] text-white' : isToday ? 'size-8 bg-[#eef2ec] font-semibold text-[#52704c]' : 'size-8 group-hover:bg-[#f4f5f4]'}`}>{d.getDate()}</span></span>
                     </button>;
                   })}
                     <div aria-hidden="true" className="calendar-event-layer">
@@ -283,7 +351,7 @@ function StudentView({ items, status, retry }: { items: Schedule[]; status: stri
                 </div>;
               })}
             </div>
-            {collapsed && <button onClick={closePanel} aria-label="달력 크게 보기" className={`mx-auto flex h-8 items-center gap-1 px-4 text-xs text-[#747b75] ${studentFocus}`}><Icon name="down" className="size-3.5" />달력 크게 보기</button>}
+            {collapsed && <button data-tutorial="expand" onClick={closePanel} aria-label="달력 크게 보기" className={`mx-auto flex h-8 items-center gap-1 px-4 text-xs text-[#747b75] ${studentFocus}`}><Icon name="down" className="size-3.5" />달력 크게 보기</button>}
           </section>
           <div className={`agenda-reveal ${agendaOpen ? 'is-open' : ''}`} aria-hidden={!agendaOpen} inert={!agendaOpen}>
             <div className="agenda-reveal-inner">
@@ -311,6 +379,7 @@ function StudentView({ items, status, retry }: { items: Schedule[]; status: stri
       </main>
       {!collapsed && <footer className="mt-2 pb-3 text-[11px] leading-5 text-[#858b86]">{supabase ? '학교 일정을 확인해 주세요.' : '예시 일정은 실제 학교 공지가 아닙니다. · 이 브라우저에만 저장됩니다.'}</footer>}
     </div>
+    {tutorialStep !== null && <Tutorial step={tutorialStep} next={nextTutorialStep} finish={finishTutorial} />}
   </div>;
 }
 export default function App() {
