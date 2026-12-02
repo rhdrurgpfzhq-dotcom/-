@@ -243,10 +243,7 @@ export default function App() {
   const [status, setStatus] = useState('loading');
   const [message, setMessage] = useState('');
   const [admin, setAdmin] = useState(location.hash === '#/admin' || location.pathname === '/admin');
-  const [signup, setSignup] = useState(location.hash === '#/signup');
-  const [signupEmail, setSignupEmail] = useState('');
-  const [signupPassword, setSignupPassword] = useState('');
-  const [signupConfirm, setSignupConfirm] = useState('');
+  const [signup, setSignup] = useState(location.hash === '#/signup' || sessionStorage.getItem('calendar-google-return') === '1');
   const [signupMessage, setSignupMessage] = useState('');
   const [signupBusy, setSignupBusy] = useState(false);
   const [grantEmail, setGrantEmail] = useState('');
@@ -287,7 +284,7 @@ export default function App() {
     if (error || !data) { await supabase.auth.signOut(); setAuthStatus('signed-out'); setAuthMessage('관리자 권한이 없는 계정입니다.'); return; }
     setAdminScope(data); setAuthStatus('authorized');
   };
-  useEffect(() => { void checkAdmin(); }, []);
+  useEffect(() => { if (admin && !signup) void checkAdmin(); }, [admin, signup]);
   const signIn = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!supabase) return;
@@ -334,22 +331,26 @@ export default function App() {
     } catch { setPasswordError('변경하지 못했습니다. 다시 로그인한 뒤 새 비밀번호로 다시 시도해 주세요.'); }
     finally { setPasswordBusy(false); }
   };
-  const register = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const signInWithGoogle = async () => {
     if (!supabase) return;
-    if (signupPassword !== signupConfirm) { setSignupMessage('비밀번호가 서로 일치하지 않습니다.'); return; }
     setSignupBusy(true); setSignupMessage('');
     try {
-      const { data: current } = await supabase.auth.getSession();
-      if (current.session) { setSignupMessage('이미 로그인된 계정이 있습니다. 로그아웃하거나 다른 브라우저에서 가입해 주세요.'); return; }
-      const { data, error } = await supabase.auth.signUp({ email: signupEmail.trim(), password: signupPassword, options: { emailRedirectTo: `${location.origin}${import.meta.env.BASE_URL}` } });
+      sessionStorage.setItem('calendar-google-return', '1');
+      const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: `${location.origin}${import.meta.env.BASE_URL}` } });
       if (error) throw error;
-      if (data.session) await supabase.auth.signOut();
-      setSignupPassword(''); setSignupConfirm('');
-      setSignupMessage('가입 요청을 완료했어요. 확인 이메일이 왔다면 인증한 뒤, 총관리자에게 가입한 이메일과 반을 알려 주세요. 권한은 승인 후 생깁니다.');
-    } catch { setSignupMessage('가입하지 못했어요. 이메일과 비밀번호를 확인하고 다시 시도해 주세요.'); }
+    } catch { sessionStorage.removeItem('calendar-google-return'); setSignupMessage('구글 로그인을 시작하지 못했어요. 관리자에게 문의해 주세요.'); }
     finally { setSignupBusy(false); }
   };
+  useEffect(() => {
+    if (!signup || !supabase || sessionStorage.getItem('calendar-google-return') !== '1') return;
+    const complete = (email?: string) => {
+      if (!email) return;
+      sessionStorage.removeItem('calendar-google-return');
+      setSignupMessage(`구글 계정 ${email}으로 로그인했어요. 총관리자에게 이 이메일과 담당 반을 알려 주세요. 이미 승인받았다면 관리자 로그인으로 이동해 주세요.`);
+    };
+    const { data: subscription } = supabase.auth.onAuthStateChange((event, session) => { if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') complete(session?.user.email); });
+    return () => subscription.subscription.unsubscribe();
+  }, [signup]);
   const grantClassAdmin = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!supabase || !adminScope?.is_super_admin) return;
@@ -361,7 +362,7 @@ export default function App() {
     } catch { setMessage('권한을 등록하지 못했습니다. 가입 이메일과 이메일 인증 여부, 권한 설정을 확인해 주세요.'); }
     finally { setGrantBusy(false); }
   };
-  if (signup) return <main className="grid min-h-dvh place-items-center bg-[#f8faf7] px-6 text-[#20251f]"><div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-sm"><SchoolLogo /><h1 className="mt-7 text-2xl font-bold">관리자 계정 가입</h1><p className="mt-3 text-sm text-slate-600">가입 후 총관리자가 확인해야 자기 반 관리 권한이 생겨요.</p>{supabase ? <form onSubmit={register} className="mt-5 space-y-4"><label className="block text-sm font-medium">이메일<input type="email" autoComplete="email" required value={signupEmail} onChange={e => setSignupEmail(e.target.value)} className={`${control} mt-2 w-full`} /></label><label className="block text-sm font-medium">비밀번호 (8자 이상)<input type="password" autoComplete="new-password" required minLength={8} value={signupPassword} onChange={e => setSignupPassword(e.target.value)} className={`${control} mt-2 w-full`} /></label><label className="block text-sm font-medium">비밀번호 확인<input type="password" autoComplete="new-password" required minLength={8} value={signupConfirm} onChange={e => setSignupConfirm(e.target.value)} className={`${control} mt-2 w-full`} /></label>{signupMessage && <p role="status" className="text-sm leading-6">{signupMessage}</p>}<button disabled={signupBusy} className="min-h-11 w-full rounded-lg !bg-emerald-800 px-4 font-semibold text-white disabled:opacity-50">{signupBusy ? '가입 중…' : '가입하기'}</button></form> : <p className="mt-4 text-sm">가입 기능을 사용하려면 공유 일정 연결이 필요합니다.</p>}<a href="#/admin" className="mt-5 inline-block text-sm underline">관리자 로그인으로</a></div></main>;
+  if (signup) return <main className="grid min-h-dvh place-items-center bg-[#f8faf7] px-6 text-[#20251f]"><div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-sm"><SchoolLogo /><h1 className="mt-7 text-2xl font-bold">관리자 계정 가입</h1><p className="mt-3 text-sm leading-6 text-slate-600">구글 계정으로 로그인한 뒤 총관리자에게 이메일과 반을 알려 주세요. 승인 후 자기 반 일정만 관리할 수 있어요.</p>{signupMessage && <p role="status" className="mt-4 text-sm leading-6">{signupMessage}</p>}{supabase ? <button type="button" onClick={signInWithGoogle} disabled={signupBusy} className="mt-5 min-h-11 w-full rounded-lg !bg-emerald-800 px-4 font-semibold text-white disabled:opacity-50">{signupBusy ? '이동 중…' : 'Google 계정으로 계속하기'}</button> : <p className="mt-4 text-sm">가입 기능을 사용하려면 공유 일정 연결이 필요합니다.</p>}<a href="#/admin" className="mt-5 inline-block text-sm underline">관리자 로그인으로</a></div></main>;
   if (!admin) return <StudentView items={items} status={status} retry={load} />;
   if (authStatus !== 'authorized') return <main className="grid min-h-dvh place-items-center bg-[#f8faf7] px-6 text-[#20251f]">
     <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-sm">
@@ -374,7 +375,7 @@ export default function App() {
           {authMessage && <p role="alert" className="text-sm text-red-700">{authMessage}</p>}
           <button disabled={busy} className="min-h-11 w-full rounded-lg bg-emerald-800 px-4 font-semibold text-white disabled:opacity-50">{busy ? '로그인 중…' : '로그인'}</button>
         </form>}
-      <button onClick={showStudent} className="mt-5 text-sm text-slate-600 underline">학생 화면으로</button>
+      <a href="#/signup" className="mt-5 block text-sm text-slate-600 underline">구글 계정으로 가입 또는 로그인</a><button onClick={showStudent} className="mt-5 text-sm text-slate-600 underline">학생 화면으로</button>
     </div>
   </main>;
   return <div className="min-h-screen overflow-x-hidden bg-[#f8faf7] font-sans text-[#20251f]">
