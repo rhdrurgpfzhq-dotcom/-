@@ -210,7 +210,7 @@ function StudentView({ items, status, retry }: { items: Schedule[]; status: stri
                     const events = results.filter(s => occursOn(s, key));
                     const color = !current ? 'text-[#afb4b0]' : i === 0 ? 'text-[#b46a6a]' : i === 6 ? 'text-[#6b86a5]' : 'text-[#414743]';
                     return <button key={key} onClick={() => chooseDate(d)} aria-pressed={active} aria-current={isToday ? 'date' : undefined} aria-label={`${pretty(key)}, 일정 ${events.length}개${events.length ? `: ${events.map(s => s.title).join(', ')}` : ''}`} className={`calendar-day group flex min-w-0 flex-col items-center pt-1 outline-none ${color}`}>
-                      <span className={`grid size-8 shrink-0 place-items-center rounded-full text-sm font-medium tabular-nums group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-[#4d793e] ${active ? 'bg-[#303632] text-white' : isToday ? 'bg-[#eef2ec] font-semibold text-[#52704c]' : 'group-hover:bg-[#f4f5f4]'}`}>{d.getDate()}</span>
+                      <span className="grid size-8 shrink-0 place-items-center rounded-full group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-[#4d793e]"><span className={`grid place-items-center rounded-full text-sm font-medium tabular-nums ${active ? 'size-7 bg-[#303632] text-white' : isToday ? 'size-8 bg-[#eef2ec] font-semibold text-[#52704c]' : 'size-8 group-hover:bg-[#f4f5f4]'}`}>{d.getDate()}</span></span>
                     </button>;
                   })}
                     <div aria-hidden="true" className="calendar-event-layer">
