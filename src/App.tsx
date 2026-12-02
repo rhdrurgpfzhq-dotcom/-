@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { categories, classes, scheduleStore, type Schedule } from './schedules';
-import { layoutWeek, occursOn, scheduleEndDate } from './scheduleDates';
+import { examCountdown, layoutWeek, occursOn, scheduleEndDate } from './scheduleDates';
 import { supabase } from './supabase';
 
 const oauthQuery = new URLSearchParams(location.search);
@@ -65,6 +65,8 @@ function SchoolLogo({ symbol = false }: { symbol?: boolean }) {
   </span>;
 }
 function StudentView({ items, status, retry }: { items: Schedule[]; status: string; retry: () => void }) {
+  const today = new Date();
+  const [todayKey, setTodayKey] = useState(() => dateKey(today));
   const classOptions = classes.slice(2);
   const classKey = 'seolhwa-selected-class-v1';
   const [classTag, setClassTag] = useState(() => {
@@ -88,6 +90,12 @@ function StudentView({ items, status, retry }: { items: Schedule[]; status: stri
   const categoryStrip = useRef<HTMLDivElement>(null);
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => {
+    const refreshDate = () => setTodayKey(dateKey(new Date()));
+    const timer = window.setInterval(refreshDate, 60_000);
+    document.addEventListener('visibilitychange', refreshDate);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refreshDate); };
+  }, []);
+  useEffect(() => {
     const strip = categoryStrip.current;
     if (!strip) return;
     const onWheel = (event: WheelEvent) => {
@@ -105,7 +113,6 @@ function StudentView({ items, status, retry }: { items: Schedule[]; status: stri
     setClassTag(value);
     try { localStorage.setItem(classKey, value); setStorageError(false); } catch { setStorageError(true); }
   };
-  const todayKey = dateKey(today);
   const keyword = search.trim().toLowerCase();
   const results = items.filter(s =>
     (s.class_tag === '공통' || s.class_tag === classTag) &&
@@ -249,7 +256,7 @@ function StudentView({ items, status, retry }: { items: Schedule[]; status: stri
                   {!visible.length && <p className="py-12 text-center text-sm text-[#858b86]">{mode === 'day' ? '등록된 일정이 없습니다.' : mode === 'search' ? '검색 결과가 없습니다.' : '다가오는 일정이 없습니다.'}</p>}
                   {visible.map(s => <button key={s.id} onClick={() => openDetail(s)} className={`group flex w-full items-start gap-3 border-b border-[#f0f1f0] py-4 text-left ${studentFocus}`}>
                     <span className={`mt-1.5 size-2 shrink-0 rounded-full ${dots[categories.indexOf(s.category)]}`} />
-                    <div className="min-w-0 flex-1"><div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#858b86]"><span>{s.category}</span>{mode !== 'day' && <span>{prettyRange(s)}</span>}<span>{s.class_tag}{s.sample ? ' · 예시' : ''}</span></div><p className="text-sm leading-6 font-semibold break-words">{s.title}</p><p className="line-clamp-1 text-xs leading-5 break-words text-[#858b86]">{s.description}</p></div><Icon name="right" className="mt-3 size-4 text-[#a0a6a1]" />
+                    <div className="min-w-0 flex-1"><div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#858b86]"><span>{s.category}</span>{mode !== 'day' && <span>{prettyRange(s)}</span>}<span>{s.class_tag}{s.sample ? ' · 예시' : ''}</span></div><p className="text-sm leading-6 font-semibold break-words">{s.title}{mode !== 'search' && examCountdown(s, todayKey) && <span className="ml-2 inline-block rounded-full bg-[#f9eeee] px-1.5 align-middle text-[10px] leading-5 font-semibold text-[#aa6c70]">{examCountdown(s, todayKey)}</span>}</p><p className="line-clamp-1 text-xs leading-5 break-words text-[#858b86]">{s.description}</p></div><Icon name="right" className="mt-3 size-4 text-[#a0a6a1]" />
                   </button>)}
                 </>}
               </section>
