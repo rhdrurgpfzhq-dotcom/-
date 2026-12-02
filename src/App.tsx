@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { categories, classes, scheduleStore, type Schedule } from './schedules';
 import { examCountdown, layoutWeek, occursOn, scheduleEndDate } from './scheduleDates';
 import { supabase } from './supabase';
+import { disablePush, enablePush, isPushEnabled, pushSupported, syncPushClass } from './pushNotifications';
 
 const oauthQuery = new URLSearchParams(location.search);
 const oauthFragment = new URLSearchParams(location.hash.slice(1));
@@ -23,11 +24,54 @@ const prettyRange = (s: Schedule) => {
 };
 const dateRange = (s: Schedule) => scheduleEndDate(s) === s.date ? s.date : `${s.date} ~ ${scheduleEndDate(s)}`;
 function Icon({ name, className = '' }: { name: string; className?: string }) {
-  const paths: Record<string, string> = { calendar: 'M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14H3V6a2 2 0 0 1 2-2Z', search: 'm21 21-5-5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0', left: 'm14 6-6 6 6 6', right: 'm10 6 6 6-6 6', down: 'm6 9 6 6 6-6', arrow: 'M5 12h14m-5-5 5 5-5 5', info: 'M12 11v6m0-10v1M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0', plus: 'M12 5v14M5 12h14', close: 'm6 6 12 12M6 18 18 6', download: 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5', book: 'M12 6v15M3 3l9 3 9-3v15l-9 3-9-3V3Z', clock: 'M12 6v6l4 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0' };
+  const paths: Record<string, string> = { calendar: 'M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14H3V6a2 2 0 0 1 2-2Z', search: 'm21 21-5-5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0', left: 'm14 6-6 6 6 6', right: 'm10 6 6 6-6 6', down: 'm6 9 6 6 6-6', arrow: 'M5 12h14m-5-5 5 5-5 5', info: 'M12 11v6m0-10v1M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0', plus: 'M12 5v14M5 12h14', close: 'm6 6 12 12M6 18 18 6', download: 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5', book: 'M12 6v15M3 3l9 3 9-3v15l-9 3-9-3V3Z', clock: 'M12 6v6l4 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0', bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 20a2 2 0 0 0 4 0' };
   return <svg className={`h-5 w-5 shrink-0 ${className}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name] || paths.calendar} /></svg>;
 }
 function Badge({ item }: { item: Schedule }) {
   return <span className={`inline-flex rounded px-2 py-1 text-xs font-medium ${tones[categories.indexOf(item.category)]}`}>{item.category}</span>;
+}
+function PushControl({ classTag }: { classTag: string }) {
+  const [open, setOpen] = useState(false);
+  const [enabled, setEnabled] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  useEffect(() => {
+    let active = true;
+    const sync = async () => {
+      try {
+        const on = await isPushEnabled();
+        if (active) setEnabled(on);
+        if (on && classTag) await syncPushClass(classTag);
+      } catch {
+        if (active) setMessage('알림 설정을 확인하지 못했어요. 인터넷 연결을 확인해 주세요.');
+      }
+    };
+    const onVisible = () => { if (document.visibilityState === 'visible') void sync(); };
+    void sync();
+    window.addEventListener('online', sync);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { active = false; window.removeEventListener('online', sync); document.removeEventListener('visibilitychange', onVisible); };
+  }, [classTag]);
+  const toggle = async () => {
+    setBusy(true); setMessage('');
+    try {
+      if (enabled) { await disablePush(); setEnabled(false); setMessage('이 기기의 알림을 껐어요.'); }
+      else { await enablePush(classTag); setEnabled(true); setMessage('이 기기의 알림을 켰어요.'); }
+    } catch (error) { setMessage(error instanceof Error ? error.message : '알림 설정을 변경하지 못했어요.'); }
+    finally { setBusy(false); }
+  };
+  return <div className="relative">
+    <button type="button" aria-label="알림 설정" aria-expanded={open} onClick={() => setOpen(!open)} className={`relative grid size-10 place-items-center rounded-md text-[#626963] hover:bg-[#f5f6f5] ${studentFocus}`}>
+      <Icon name="bell" className="size-4" />{enabled && <span className="absolute top-2 right-2 size-1.5 rounded-full bg-emerald-600" />}
+    </button>
+    {open && <div role="dialog" aria-label="알림 설정" className="absolute top-11 right-0 z-30 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-[#e4e9e3] bg-white p-4 text-left shadow-lg">
+      <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-bold">일정 알림</h2><button type="button" aria-label="알림 설정 닫기" onClick={() => setOpen(false)} className="rounded p-1 text-[#626963]"><Icon name="close" className="size-4" /></button></div>
+      <p className="mt-2 text-xs leading-5 text-[#626963]">{classTag}과 공통 일정이 새로 등록될 때, 그리고 일정 전날 오후 7시에 알려드려요.</p>
+      <button type="button" disabled={busy || !pushSupported()} onClick={toggle} className="mt-3 min-h-10 w-full rounded-lg bg-[#303632] px-3 text-xs font-semibold text-white disabled:opacity-50">{busy ? '설정 중…' : enabled ? '이 기기 알림 끄기' : '이 기기 알림 켜기'}</button>
+      {!pushSupported() && <p className="mt-2 text-xs leading-5 text-[#777d79]">이 브라우저에서는 알림을 사용할 수 없어요. 삼성 인터넷이나 Chrome에서 열어 주세요.</p>}
+      {message && <p role="status" className="mt-2 text-xs leading-5 text-[#626963]">{message}</p>}
+    </div>}
+  </div>;
 }
 function Dialog({ title, close, children }: { title: string; close: () => void; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -176,6 +220,7 @@ function StudentView({ items, status, retry }: { items: Schedule[]; status: stri
           <div className="relative"><select aria-label="학급 선택" value={classTag} onChange={e => { saveClass(e.target.value); setDetail(null); }} className={`h-10 appearance-none rounded-md bg-white pr-5 text-sm font-semibold ${studentFocus}`}>{classOptions.map(c => <option key={c} value={c}>1학년 {c}</option>)}</select><Icon name="down" className="pointer-events-none absolute top-1/2 right-0 size-3.5 -translate-y-1/2 text-[#777d79]" /></div>
         </div>
         <div className="flex items-center">
+          <PushControl classTag={classTag} />
           <button aria-label={showSearch ? '검색 닫기' : '검색 열기'} aria-expanded={showSearch} onClick={() => { if (showSearch) { setSearch(''); if (mode === 'search') closePanel(); } setShowSearch(!showSearch); }} className={`grid size-10 place-items-center rounded-md text-[#626963] hover:bg-[#f5f6f5] ${studentFocus}`}><Icon name={showSearch ? 'close' : 'search'} className="size-4" /></button>
           <button onClick={() => openPanel('upcoming')} aria-label="다가오는 일정 보기" className={`grid size-10 place-items-center rounded-md text-[#626963] hover:bg-[#f5f6f5] ${studentFocus}`}><Icon name="clock" className="size-4" /></button>
         </div>
