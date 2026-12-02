@@ -2,6 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { categories, classes, scheduleStore, type Schedule } from './schedules';
 import { supabase } from './supabase';
 
+const oauthQuery = new URLSearchParams(location.search);
+const oauthFragment = new URLSearchParams(location.hash.slice(1));
+const oauthCallbackError = oauthQuery.has('error') || oauthFragment.has('error');
+const oauthCallbackReceived = oauthQuery.has('code') || oauthFragment.has('access_token');
+
 const tones = ['bg-[#eaf3ef] text-[#42685b]', 'bg-[#f2eef9] text-[#624c80]', 'bg-[#faf2e6] text-[#785723]', 'bg-[#edf3fa] text-[#405f85]', 'bg-[#f0f2f4] text-[#505b66]', 'bg-[#fbefef] text-[#875253]', 'bg-[#faf2e6] text-[#785723]'];
 const dots = ['bg-[#8cbcaf]', 'bg-[#aa94ce]', 'bg-[#d4a660]', 'bg-[#83a5d1]', 'bg-[#929eab]', 'bg-[#d89b9b]', 'bg-[#d4a660]'];
 const control = 'min-h-11 rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-emerald-600';
@@ -343,6 +348,11 @@ export default function App() {
   };
   useEffect(() => {
     if (!signup || !supabase || sessionStorage.getItem('calendar-google-return') !== '1') return;
+    if (oauthCallbackError || !oauthCallbackReceived) {
+      sessionStorage.removeItem('calendar-google-return');
+      setSignupMessage(oauthCallbackError ? '구글 로그인에 실패했어요. 다시 시도해 주세요.' : '구글 로그인이 완료되지 않았어요. 다시 시도해 주세요.');
+      return;
+    }
     const complete = (email?: string) => {
       if (!email) return;
       sessionStorage.removeItem('calendar-google-return');
