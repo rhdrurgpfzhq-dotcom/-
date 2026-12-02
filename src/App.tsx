@@ -336,7 +336,7 @@ export default function App() {
     setSignupBusy(true); setSignupMessage('');
     try {
       sessionStorage.setItem('calendar-google-return', '1');
-      const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: `${location.origin}${import.meta.env.BASE_URL}` } });
+      const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: new URL(import.meta.env.BASE_URL, location.href).href } });
       if (error) throw error;
     } catch { sessionStorage.removeItem('calendar-google-return'); setSignupMessage('구글 로그인을 시작하지 못했어요. 관리자에게 문의해 주세요.'); }
     finally { setSignupBusy(false); }
