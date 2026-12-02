@@ -35,7 +35,7 @@ create table if not exists private_push.deliveries (
   claim_id uuid,
   lease_until timestamptz,
   attempts integer not null default 0,
-  unique (job_id, subscription_id)
+  constraint push_deliveries_job_subscription_unique unique (job_id, subscription_id)
 );
 create index if not exists push_jobs_due_idx on private_push.jobs (due_at);
 create index if not exists push_deliveries_ready_idx on private_push.deliveries (lease_until) where sent_at is null;
@@ -158,7 +158,7 @@ begin
   where j.due_at <= now() and j.due_at > now() - interval '12 hours'
     and s.created_at <= case when j.kind = 'created' then j.created_at else j.due_at end
     and not e.sample
-  on conflict (job_id, subscription_id) do nothing;
+  on conflict on constraint push_deliveries_job_subscription_unique do nothing;
   return query
   with ready as (
     select d.id from private_push.deliveries d
