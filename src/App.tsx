@@ -302,7 +302,7 @@ export default function App() {
     } catch { setAuthMessage('로그인하지 못했습니다. 이메일과 비밀번호를 확인해 주세요.'); }
     finally { setBusy(false); }
   };
-  useEffect(() => { const handler = () => { setAdmin(location.hash === '#/admin' || location.pathname === '/admin'); setSignup(location.hash === '#/signup'); }; window.addEventListener('popstate', handler); window.addEventListener('hashchange', handler); return () => { window.removeEventListener('popstate', handler); window.removeEventListener('hashchange', handler); }; }, []);
+  useEffect(() => { const handler = () => { setAdmin(location.hash === '#/admin' || location.pathname === '/admin'); setSignup(location.hash === '#/signup' || sessionStorage.getItem('calendar-google-return') === '1'); }; window.addEventListener('popstate', handler); window.addEventListener('hashchange', handler); return () => { window.removeEventListener('popstate', handler); window.removeEventListener('hashchange', handler); }; }, []);
   const showStudent = () => { history.pushState({}, '', import.meta.env.BASE_URL); setAdmin(false); setQuery(''); setCategoryFilter([]); setClassFilter('전체'); };
   const filtered = items.filter(s => (classFilter === '전체' || s.class_tag === classFilter) && (!categoryFilter.length || categoryFilter.includes(s.category)) && `${s.title} ${s.description}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => a.date.localeCompare(b.date));
   const toggleCategory = (c: string) => setCategoryFilter(v => v.includes(c) ? v.filter(x => x !== c) : [...v, c]);
@@ -350,12 +350,14 @@ export default function App() {
     if (!signup || !supabase || sessionStorage.getItem('calendar-google-return') !== '1') return;
     if (oauthCallbackError || !oauthCallbackReceived) {
       sessionStorage.removeItem('calendar-google-return');
+      history.replaceState({}, '', `${location.pathname}#/signup`);
       setSignupMessage(oauthCallbackError ? '구글 로그인에 실패했어요. 다시 시도해 주세요.' : '구글 로그인이 완료되지 않았어요. 다시 시도해 주세요.');
       return;
     }
     const complete = (email?: string) => {
       if (!email) return;
       sessionStorage.removeItem('calendar-google-return');
+      history.replaceState({}, '', `${location.pathname}#/signup`);
       setSignupMessage(`구글 계정 ${email}으로 로그인했어요. 총관리자에게 이 이메일과 담당 반을 알려 주세요. 이미 승인받았다면 관리자 로그인으로 이동해 주세요.`);
     };
     const { data: subscription } = supabase.auth.onAuthStateChange((event, session) => { if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') complete(session?.user.email); });
